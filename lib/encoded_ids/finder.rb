@@ -7,15 +7,15 @@ module EncodedIds
   # The model must define encoded_ids_lookup_id(string), which returns the primary key
   # to look up or raises ActiveRecord::RecordNotFound.
   module Finder
-    RELATION_CLASSES = [ActiveRecord::Relation, ActiveRecord::AssociationRelation].freeze
-
     def self.install(model)
       model.extend(self)
       install_relations(model)
     end
 
     def self.install_relations(model)
-      RELATION_CLASSES.each do |base|
+      # Every relation class Rails generates per model, including CollectionProxy:
+      # a loaded association with inverse_of finds by scan and never reaches the relation.
+      ActiveRecord::Delegation.delegated_classes.each do |base|
         delegate_class = model.relation_delegate_class(base)
         delegate_class.prepend(RelationFind) unless delegate_class <= RelationFind
       end

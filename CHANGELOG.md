@@ -22,11 +22,25 @@ This release has breaking changes.
   models with `include Hashid::Rails`, or `Hashid::Rails.configure`), add `hashid-rails` to your
   Gemfile. `Hashid::Rails.configure` has no effect on EncodedIds models: use `EncodedIds.configure`.
 - `hashid_config` and `reset_hashid_config` are gone from EncodedIds models.
+- STI subclasses of a model that sets `salt:` or `min_hash_length:` now use the parent's settings.
+  In 1.x they used the global settings, so public IDs of subclass records (for example `Admin < User`)
+  change, and the 1.x IDs of those records no longer decode.
+- The hash salt uses the model's final `table_name`. In 1.x it used the table name at the moment
+  `set_public_id_prefix` ran. IDs change only for a model that sets `self.table_name =` after
+  `set_public_id_prefix`. Check for that order before you upgrade.
+- `use_prefix_in_routes` now works for hashid models (in 1.x it had no effect on them). If you set
+  it, `to_param` and generated URLs now include the prefix. Old URLs still resolve.
+- `get_public_id_prefix` raises `EncodedIds::MissingPrefixError` (a `StandardError`), not
+  `NotImplementedError` or `RuntimeError`.
+- `valid_public_id?` on UUID models also checks that the ID decodes, not only the prefix.
+- `allow_raw_ids` covers `find` only. `find_by(id: params[:id])` and `where(id: ...)` still accept raw IDs.
 
 ### Added
 - `allow_raw_ids` setting, global and per model.
+- `EncodedIds.with_raw_ids { ... }` accepts raw IDs in `find` inside the block. GlobalID lookups
+  (ActiveJob arguments, `deliver_later`, Turbo broadcasts) use it, so jobs keep working.
 - `valid_public_id?` for hashid models.
-- `find` on relations and associations accepts public IDs and encoded IDs, and keeps the scope.
+- `find` on relations and associations (loaded or not) accepts public IDs and encoded IDs, and keeps the scope.
 - `find` accepts an array of public IDs or encoded IDs.
 - `EncodedIds::MissingPrefixError`, raised by both concerns when no prefix is set.
 - Test suite with an in-memory SQLite database.

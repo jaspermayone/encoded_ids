@@ -28,6 +28,10 @@ module EncodedIds
       end
     end
 
+    config.after_initialize do
+      EncodedIds::GlobalIdSupport.install
+    end
+
     initializer "encoded_ids.include_controller_helpers" do
       ActiveSupport.on_load(:action_controller) do
         include EncodedIds::ControllerHelpers

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "encoded_ids"
+require "global_id"
 require "securerandom"
 require_relative "support/database"
 

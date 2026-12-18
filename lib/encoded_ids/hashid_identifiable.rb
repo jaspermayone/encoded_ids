@@ -131,6 +131,8 @@ module EncodedIds
       end
 
       def raw_ids_allowed?
+        return true if EncodedIds.raw_ids_allowed_here?
+
         allow_raw_ids.nil? ? EncodedIds.configuration.allow_raw_ids : allow_raw_ids
       end
 
@@ -141,7 +143,8 @@ module EncodedIds
         elsif (id = hashid_decode(value))
           id
         elsif raw_ids_allowed? && value.match?(/\A\d+\z/)
-          value
+          # An Integer, so a second pass (class find, then relation find) cannot decode it as a hash.
+          value.to_i
         else
           EncodedIds.not_found!(self, value)
         end

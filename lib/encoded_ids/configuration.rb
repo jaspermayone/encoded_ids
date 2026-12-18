@@ -45,10 +45,13 @@ module EncodedIds
     # 3. ENV["HASHID_SALT"]
     # 4. Rails secret_key_base (not recommended)
     def resolved_hashid_salt
-      @resolved_hashid_salt ||= begin
-        salt, @hashid_salt_source = hashid_salt_with_source
-        salt.to_s.dup.freeze
-      end
+      return @resolved_hashid_salt if @resolved_hashid_salt
+
+      salt, @hashid_salt_source = hashid_salt_with_source
+      salt = salt.to_s.dup.freeze
+      # Do not keep the empty fallback: credentials or the app may not be loaded yet.
+      @resolved_hashid_salt = salt unless @hashid_salt_source == :none
+      salt
     end
 
     # :config, :credentials, :env, :secret_key_base or :none

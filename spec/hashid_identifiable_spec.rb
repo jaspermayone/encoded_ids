@@ -124,11 +124,39 @@ RSpec.describe EncodedIds::HashidIdentifiable do
       expect { account.users.find(user.public_id) }.to raise_error(ActiveRecord::RecordNotFound)
     end
 
+    it "works through a loaded association with inverse_of" do
+      account = Account.create!
+      member = account.users.create!
+      account.users.load
+      expect(account.users.find(member.public_id)).to eq(member)
+      expect(account.users.find(member.hashid)).to eq(member)
+      expect { account.users.find(member.id.to_s) }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+
+    it "accepts raw IDs inside EncodedIds.with_raw_ids" do
+      expect(EncodedIds.with_raw_ids { User.find(user.id.to_s) }).to eq(user)
+      expect { User.find(user.id.to_s) }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+
+    it "turns an allowed raw ID into an Integer" do
+      EncodedIds.configuration.allow_raw_ids = true
+      expect(User.encoded_ids_lookup_id("42")).to eq(42)
+    end
+
     it "gives an STI subclass the same IDs as its parent" do
       admin = Admin.create!
       expect(User.find(admin.public_id)).to eq(admin)
       expect(Admin.find(admin.hashid)).to eq(admin)
       expect(Admin.where(active: true).find(admin.public_id)).to eq(admin)
+    end
+  end
+
+  describe "GlobalID" do
+    it "locates records, as ActiveJob and deliver_later do" do
+      other = User.create!
+      expect(GlobalID::Locator.locate(user.to_global_id)).to eq(user)
+      expect(GlobalID::Locator.locate_many([user.to_global_id, other.to_global_id])).to eq([user, other])
+      expect(GlobalID::Locator.locate_signed(user.to_signed_global_id)).to eq(user)
     end
   end
 
@@ -146,6 +174,13 @@ RSpec.describe EncodedIds::HashidIdentifiable do
 
     it "raises with the bang version" do
       expect { User.find_by_public_id!("usr_nothash") }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+
+    it "keeps the scope of a relation" do
+      inactive = User.create!(active: false)
+      expect(User.where(active: true).find_by_public_id(inactive.public_id)).to be_nil
+      expect(User.where(active: true).find_by_hashid(inactive.hashid)).to be_nil
+      expect(User.where(active: true).find_by_public_id(user.public_id)).to eq(user)
     end
   end
 

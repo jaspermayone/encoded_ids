@@ -101,8 +101,15 @@ A raw integer ID in a string (`User.find("123")`, as it comes from `params`) rai
 `ActiveRecord::RecordNotFound`. This stops anyone from stepping through your records by number.
 To accept raw IDs (for example, during a migration from plain IDs), turn it on globally or per model:
 
+GlobalID lookups (ActiveJob arguments, `deliver_later`, Turbo broadcasts) still accept raw IDs,
+so background jobs keep working. Only `find` checks raw IDs: `find_by(id: params[:id])` and
+`where(id: params[:id])` accept them as usual.
+
 ```ruby
 EncodedIds.configure { |config| config.allow_raw_ids = true }
+
+# Or for one block of code:
+EncodedIds.with_raw_ids { User.find("123") }
 
 class User < ApplicationRecord
   include EncodedIds::HashidIdentifiable

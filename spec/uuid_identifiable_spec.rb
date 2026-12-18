@@ -62,6 +62,12 @@ RSpec.describe EncodedIds::UuidIdentifiable do
       member = account.organizations.create!
       expect(account.organizations.find(member.public_id)).to eq(member)
       expect { account.organizations.find(org.public_id) }.to raise_error(ActiveRecord::RecordNotFound)
+      account.organizations.load
+      expect(account.organizations.find(member.encoded_id)).to eq(member)
+    end
+
+    it "locates records through GlobalID" do
+      expect(GlobalID::Locator.locate(org.to_global_id)).to eq(org)
     end
   end
 

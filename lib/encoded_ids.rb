@@ -11,6 +11,7 @@ require_relative "encoded_ids/finder"
 require_relative "encoded_ids/hashid_identifiable"
 require_relative "encoded_ids/uuid_identifiable"
 require_relative "encoded_ids/controller_helpers"
+require_relative "encoded_ids/global_id_support"
 require_relative "encoded_ids/railtie" if defined?(Rails::Railtie)
 
 module EncodedIds
@@ -32,6 +33,21 @@ module EncodedIds
 
     def reset_configuration!
       @configuration = Configuration.new
+    end
+
+    # Accept raw ID strings in find for the duration of the block, whatever allow_raw_ids says.
+    # Used for GlobalID lookups (ActiveJob, deliver_later, Turbo), which pass "123" to find.
+    def with_raw_ids
+      state = ActiveSupport::IsolatedExecutionState
+      previous = state[:encoded_ids_raw_ids]
+      state[:encoded_ids_raw_ids] = true
+      yield
+    ensure
+      state[:encoded_ids_raw_ids] = previous
+    end
+
+    def raw_ids_allowed_here?
+      ActiveSupport::IsolatedExecutionState[:encoded_ids_raw_ids] == true
     end
 
     # Per-model setting wins; nil falls back to the global setting.

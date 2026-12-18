@@ -17,16 +17,21 @@ ActiveRecord::Schema.define do
   end
 end
 
+GlobalID.app = "encoded-ids-test"
+SignedGlobalID.verifier = GlobalID::Verifier.new("test-secret")
+ActiveRecord::Base.include(GlobalID::Identification)
+EncodedIds::GlobalIdSupport.install
+
 class Account < ActiveRecord::Base
-  has_many :users
-  has_many :organizations
+  has_many :users, inverse_of: :account
+  has_many :organizations, inverse_of: :account
 end
 
 class User < ActiveRecord::Base
   include EncodedIds::HashidIdentifiable
 
   set_public_id_prefix :usr
-  belongs_to :account, optional: true
+  belongs_to :account, optional: true, inverse_of: :users
 end
 
 class Admin < User
@@ -49,6 +54,6 @@ class Organization < ActiveRecord::Base
   include EncodedIds::UuidIdentifiable
 
   set_public_id_prefix "org"
-  belongs_to :account, optional: true
+  belongs_to :account, optional: true, inverse_of: :organizations
   before_create { self.id ||= SecureRandom.uuid }
 end

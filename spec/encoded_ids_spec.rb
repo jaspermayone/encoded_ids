@@ -50,8 +50,10 @@ RSpec.describe EncodedIds do
       expect(config.resolved_hashid_salt).to eq("later")
     end
 
-    it "uses an empty salt when nothing is set" do
+    it "uses an empty salt when nothing is set, and does not keep it" do
       expect([config.resolved_hashid_salt, config.hashid_salt_source]).to eq(["", :none])
+      ENV["HASHID_SALT"] = "set-later"
+      expect(config.resolved_hashid_salt).to eq("set-later")
     end
 
     it "does not accept raw IDs by default" do
