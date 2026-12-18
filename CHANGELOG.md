@@ -5,9 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-18
 
-This release has breaking changes. Release it as 2.0.0.
+This release has breaking changes.
 
 ### Upgrade notes
 - Your existing public IDs can change if your initializer sets `hashid_salt`, `hashid_min_length`
@@ -18,6 +18,10 @@ This release has breaking changes. Release it as 2.0.0.
 - `find` no longer accepts a raw integer ID in a string (`User.find("123")`). Set
   `config.allow_raw_ids = true` or `set_public_id_prefix :usr, allow_raw_ids: true` to keep the
   old behaviour. Integer arguments (`User.find(123)`) still work.
+- The gem no longer installs `hashid-rails`. If your app uses `Hashid::Rails` itself (other
+  models with `include Hashid::Rails`, or `Hashid::Rails.configure`), add `hashid-rails` to your
+  Gemfile. `Hashid::Rails.configure` has no effect on EncodedIds models: use `EncodedIds.configure`.
+- `hashid_config` and `reset_hashid_config` are gone from EncodedIds models.
 
 ### Added
 - `allow_raw_ids` setting, global and per model.
