@@ -6,6 +6,7 @@ source "https://rubygems.org"
 gemspec
 
 gem "globalid", ">= 1.2"
+gem "railties"
 gem "rake", "~> 13.0"
 gem "rspec", "~> 3.0"
 gem "sqlite3", ">= 2.1"

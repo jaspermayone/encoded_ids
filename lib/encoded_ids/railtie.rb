@@ -6,7 +6,10 @@ module EncodedIds
   class Railtie < ::Rails::Railtie
     # Runs after config/initializers, so it sees the salt set in EncodedIds.configure.
     # The salt itself is resolved on first use; see Configuration#resolved_hashid_salt.
-    initializer "encoded_ids.salt_warning", after: :load_config_initializers do
+    # Do not use an initializer with `after: :load_config_initializers`: that makes every
+    # engine's config/initializers run before later railties, which breaks apps that
+    # insert middleware relative to a gem's middleware.
+    config.after_initialize do
       if Rails.env.development? && %i[secret_key_base none].include?(EncodedIds.configuration.hashid_salt_source)
         Rails.logger&.warn <<~WARNING
           [EncodedIds] No hashid_salt configured. Using secret_key_base as fallback.
