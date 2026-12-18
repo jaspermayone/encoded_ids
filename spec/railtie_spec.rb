@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "spec_helper"
+require "fileutils"
 require "open3"
 require "tmpdir"
 
@@ -12,6 +13,7 @@ RSpec.describe "EncodedIds::Railtie" do
       FileUtils.mkdir_p(File.join(root, "config/initializers"))
       initializers.each { |name, body| File.write(File.join(root, "config/initializers/#{name}.rb"), body) }
       script = <<~RUBY
+        require "logger"
         require "rails"
         require "encoded_ids"
 
