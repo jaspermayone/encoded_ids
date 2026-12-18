@@ -40,3 +40,6 @@ vendor/bundle
 
 # Mac
 .DS_Store
+
+# Lockfiles of the per-Rails gemfiles
+gemfiles/*.lock

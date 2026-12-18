@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require "encoded_ids"
+require "global_id"
+require "securerandom"
+require_relative "support/database"
 
 RSpec.configure do |config|
   config.expect_with :rspec do |expectations|
@@ -12,4 +15,18 @@ RSpec.configure do |config|
   end
 
   config.shared_context_metadata_behavior = :apply_to_host_groups
+  config.disable_monkey_patching!
+  config.order = :random
+
+  config.before do
+    EncodedIds.reset_configuration!
+    EncodedIds.configuration.hashid_salt = "test-salt"
+  end
+
+  config.around do |example|
+    ActiveRecord::Base.transaction do
+      example.run
+      raise ActiveRecord::Rollback
+    end
+  end
 end

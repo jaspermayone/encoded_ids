@@ -41,4 +41,9 @@ EncodedIds.configure do |config|
   # false (default) = /users/k5qx9z (cleaner)
   # true = /users/usr_k5qx9z (Stripe style - redundant with route path)
   config.use_prefix_in_routes = false
+
+  # Whether find accepts a raw integer ID given as a string ("123").
+  # false (default) stops anyone from stepping through records by number.
+  # Integer arguments in your own code (User.find(123)) always work.
+  config.allow_raw_ids = false
 end

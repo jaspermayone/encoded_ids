@@ -20,16 +20,19 @@ module EncodedIds
   module UuidIdentifiable
     extend ActiveSupport::Concern
 
+    UUID_FORMAT = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+    MAX_UUID = (1 << 128) - 1
+
     included do
       class_attribute :public_id_prefix, default: nil
       class_attribute :use_prefix_in_routes, default: nil
+      EncodedIds::Finder.install(self)
     end
 
     # Returns the full public ID with prefix
     def public_id
-      prefix = self.class.get_public_id_prefix
-      encoded = self.class.encode_uuid(id)
-      "#{prefix}#{separator}#{encoded}"
+      encoded = encoded_id
+      encoded && "#{self.class.get_public_id_prefix}#{separator}#{encoded}"
     end
 
     # Returns just the encoded UUID (without prefix) for use in URLs
@@ -40,11 +43,7 @@ module EncodedIds
     # Override to_param for Rails URL generation
     # Respects use_prefix_in_routes configuration
     def to_param
-      use_prefix = self.class.use_prefix_in_routes.nil? ?
-        EncodedIds.configuration.use_prefix_in_routes :
-        self.class.use_prefix_in_routes
-
-      use_prefix ? public_id : encoded_id
+      EncodedIds.use_prefix_in_routes?(self.class) ? public_id : encoded_id
     end
 
     def separator
@@ -63,99 +62,74 @@ module EncodedIds
 
       # Get the configured prefix, with validation
       def get_public_id_prefix
-        raise "Public ID prefix not set for #{name}. Call set_public_id_prefix in your model." if public_id_prefix.blank?
-        public_id_prefix
+        configured_public_id_prefix ||
+          raise(MissingPrefixError, "Public ID prefix not set for #{name}. Call set_public_id_prefix in your model.")
       end
 
-      # Find by public_id, encoded UUID, or regular UUID
-      def find(*args)
-        id = args.first
-
-        # If it's a public_id string (with prefix), find by public_id
-        if id.is_a?(String) && id.include?(EncodedIds.configuration.separator)
-          find_by_public_id!(id)
-        # If it's a string that looks like an encoded UUID (not a standard UUID format)
-        elsif id.is_a?(String) && !id.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i)
-          uuid = decode_to_uuid(id)
-          return find_by(id: uuid) if uuid
-          # Fall back to regular find
-          super
-        else
-          super
-        end
+      def configured_public_id_prefix
+        public_id_prefix.presence
       end
 
       # Find a record by its public ID
       def find_by_public_id(public_id)
-        return nil if public_id.blank?
-
-        prefix = get_public_id_prefix
-        separator = EncodedIds.configuration.separator
-        return nil unless public_id.to_s.start_with?("#{prefix}#{separator}")
-
-        encoded = public_id.to_s.sub("#{prefix}#{separator}", "")
-        uuid = decode_to_uuid(encoded)
-        return nil unless uuid
-
-        find_by(id: uuid)
+        uuid = uuid_from_public_id(public_id)
+        uuid && find_by(primary_key => uuid)
       end
 
       # Find a record by its public ID, raising RecordNotFound if not found
       def find_by_public_id!(public_id)
-        find_by_public_id(public_id) || raise(ActiveRecord::RecordNotFound, "Couldn't find #{name} with public_id=#{public_id}")
+        find_by_public_id(public_id) || EncodedIds.not_found!(self, public_id)
       end
 
-      # Check if a string looks like a valid public ID for this model
+      # True when +public_id+ has this model's prefix and an encoded UUID that decodes.
       def valid_public_id?(public_id)
-        return false if public_id.blank?
-        separator = EncodedIds.configuration.separator
-        public_id.to_s.start_with?("#{get_public_id_prefix}#{separator}")
+        !uuid_from_public_id(public_id).nil?
+      end
+
+      # Used by EncodedIds::Finder: the primary key for a string given to find.
+      # A UUID is checked first, so a prefix that looks like hex cannot capture it.
+      def encoded_ids_lookup_id(value)
+        return value.downcase if UUID_FORMAT.match?(value)
+
+        encoded = EncodedIds.strip_prefix(value, configured_public_id_prefix) || value
+        decode_to_uuid(encoded) || EncodedIds.not_found!(self, value)
       end
 
       # Encode a UUID to a shorter base62 string
       def encode_uuid(uuid)
         return nil if uuid.blank?
 
-        alphabet = EncodedIds.configuration.base62_alphabet
-
-        # Remove hyphens and convert to integer
-        hex = uuid.to_s.delete("-")
-        num = hex.to_i(16)
-
-        # Convert to base62
-        return "0" if num.zero?
-
-        result = ""
-        while num > 0
-          result = alphabet[num % 62] + result
-          num /= 62
-        end
-
-        result
+        Base62.encode(uuid.to_s.delete("-").to_i(16), EncodedIds.configuration.base62_alphabet)
       end
 
-      # Decode a base62 string back to UUID format
+      # Decode a base62 string back to UUID format. Returns nil for anything
+      # encode_uuid cannot produce: unknown characters, leading zero digits,
+      # values over 128 bits.
       def decode_to_uuid(encoded)
-        return nil if encoded.blank?
+        return nil unless encoded.is_a?(String) && !encoded.empty?
 
         alphabet = EncodedIds.configuration.base62_alphabet
+        return nil if encoded.length > max_encoded_length(alphabet)
+        return nil if encoded.length > 1 && encoded.start_with?(alphabet[0])
 
-        # Convert from base62 to integer
-        num = 0
-        encoded.each_char do |char|
-          index = alphabet.index(char)
-          return nil if index.nil? # Invalid character
-          num = num * 62 + index
-        end
+        number = Base62.decode(encoded, alphabet)
+        return nil if number.nil? || number > MAX_UUID
 
-        # Convert to hex and format as UUID
-        hex = num.to_s(16).rjust(32, "0")
-        return nil if hex.length > 32 # Overflow protection
+        hex = number.to_s(16).rjust(32, "0")
+        "#{hex[0, 8]}-#{hex[8, 4]}-#{hex[12, 4]}-#{hex[16, 4]}-#{hex[20, 12]}"
+      end
 
-        # Format as UUID: 8-4-4-4-12
-        "#{hex[0..7]}-#{hex[8..11]}-#{hex[12..15]}-#{hex[16..19]}-#{hex[20..31]}"
-      rescue StandardError
-        nil
+      private
+
+      def uuid_from_public_id(public_id)
+        return nil unless public_id.is_a?(String)
+
+        encoded = EncodedIds.strip_prefix(public_id, configured_public_id_prefix)
+        encoded && decode_to_uuid(encoded)
+      end
+
+      def max_encoded_length(alphabet)
+        (128 / Math.log2(alphabet.length)).ceil
       end
     end
   end

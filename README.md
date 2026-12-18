@@ -7,6 +7,11 @@ Stripe-like public IDs for Rails models. Generate API-friendly identifiers like 
 - Work seamlessly with Rails routing and controllers
 - Support both integer and UUID primary keys
 
+## Requirements
+
+- Ruby 3.3 or later
+- Active Record 7.2 or later
+
 ## Installation
 
 Add to your Gemfile:
@@ -82,9 +87,35 @@ The `find` method is automatically enhanced to accept internal IDs, hashids, and
 
 ```ruby
 # These all work:
-User.find(1)              # Regular internal ID
+User.find(1)              # Integer internal ID (from your own code)
 User.find("k5qx9z")       # Hashid (no prefix)
 User.find("usr_k5qx9z")   # Full public ID (with prefix)
+User.find(["k5qx9z", "usr_m3np7q"])  # Several at once
+
+# Relations and associations work the same way, and keep their scope:
+User.where(active: true).find("usr_k5qx9z")
+current_account.users.find(params[:id])
+```
+
+A raw integer ID in a string (`User.find("123")`, as it comes from `params`) raises
+`ActiveRecord::RecordNotFound`. This stops anyone from stepping through your records by number.
+To accept raw IDs (for example, during a migration from plain IDs), turn it on globally or per model:
+
+GlobalID lookups (ActiveJob arguments, `deliver_later`, Turbo broadcasts) still accept raw IDs,
+so background jobs keep working. Outside Rails, call `EncodedIds::GlobalIdSupport.install` after
+you load `globalid`. Only `find` checks raw IDs: `find_by(id: params[:id])` and
+`where(id: params[:id])` accept them as usual.
+
+```ruby
+EncodedIds.configure { |config| config.allow_raw_ids = true }
+
+# Or for one block of code:
+EncodedIds.with_raw_ids { User.find("123") }
+
+class User < ApplicationRecord
+  include EncodedIds::HashidIdentifiable
+  set_public_id_prefix :usr, allow_raw_ids: true
+end
 ```
 
 ### Compositional Prefixes (Hashid only)
@@ -142,7 +173,7 @@ Automatically included in all controllers:
 ```ruby
 class UsersController < ApplicationController
   def show
-    # Accepts both internal ID and public_id
+    # Accepts the hashid and the public_id (same formats as find)
     @user = find_by_any_id(User, params[:id])
 
     # Or with bang method (raises RecordNotFound)
@@ -173,8 +204,13 @@ EncodedIds.configure do |config|
   # false (default) = /users/k5qx9z
   # true = /users/usr_k5qx9z (Stripe style)
   config.use_prefix_in_routes = false
+
+  # Whether find accepts a raw integer ID given as a string ("123")
+  config.allow_raw_ids = false
 end
 ```
+
+The salt is resolved on first use, so values set in this initializer always apply.
 
 ### Security: Configuring Your Salt
 
@@ -224,7 +260,7 @@ end
 
 ### Integer IDs (HashidIdentifiable)
 
-Uses [hashid-rails](https://github.com/jcypret/hashid-rails) to encode integer IDs into short, URL-safe strings. The encoding is:
+Uses [hashids](https://github.com/peterhellberg/hashids.rb) to encode integer IDs into short, URL-safe strings. The output is the same as [hashid-rails](https://github.com/jcypret/hashid-rails) 1.x with its default settings, so IDs made with version 1.x of this gem still decode. The encoding is:
 - Reversible (can decode back to the integer ID)
 - Obfuscated (not sequential, not easily guessable)
 - Short (configurable minimum length)
@@ -239,14 +275,15 @@ Uses base62 encoding to shorten UUIDs from 36 characters to ~22 characters. Sinc
 
 ```ruby
 # Instance methods
-model.public_id         # Returns the full public ID
+model.public_id         # Returns the full public ID (nil for an unsaved record)
 model.to_param          # Returns the public ID (used by Rails in URLs)
 
 # Class methods
-Model.find(id)                    # Accepts both internal and public IDs
+Model.find(id)                    # Accepts integer IDs, encoded IDs and public IDs
 Model.find_by_public_id(id)       # Only finds by public ID
 Model.find_by_public_id!(id)      # Like above, but raises if not found
-Model.get_public_id_prefix        # Returns the configured prefix
+Model.valid_public_id?(id)        # True when the prefix matches and the ID decodes
+Model.get_public_id_prefix        # Returns the configured prefix (raises EncodedIds::MissingPrefixError if none)
 ```
 
 ### Controller Methods

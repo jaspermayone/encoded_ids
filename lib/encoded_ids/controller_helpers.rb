@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module EncodedIds
-  # Controller helpers for looking up records by either internal ID or public_id
+  # Controller helpers for looking up records by public_id, encoded ID or internal ID
   #
   # Automatically included in all controllers via Railtie
   #
@@ -15,27 +15,18 @@ module EncodedIds
   module ControllerHelpers
     extend ActiveSupport::Concern
 
-    # Find a record by internal ID, public_id (with prefix), or hashid/encoded UUID (without prefix)
+    # Find a record by public_id (with prefix), hashid or encoded UUID (without prefix).
+    # Raw integer IDs from params work only when allow_raw_ids is on.
     def find_by_any_id(model_class, id)
-      return nil if id.blank?
-
-      # If it contains the separator, it's a full public_id with prefix
-      if id.to_s.include?(EncodedIds.configuration.separator)
-        model_class.find_by_public_id(id)
-      else
-        # Use the model's find method which handles both hashids and regular IDs
-        model_class.find(id)
-      end
+      find_by_any_id!(model_class, id)
     rescue ActiveRecord::RecordNotFound
       nil
     end
 
-    # Find a record by either internal ID or public_id, raising if not found
     def find_by_any_id!(model_class, id)
-      result = find_by_any_id(model_class, id)
-      raise ActiveRecord::RecordNotFound.new(nil, model_class.name) if result.nil?
+      raise ActiveRecord::RecordNotFound.new("Couldn't find #{model_class.name} without an ID", model_class.name) if id.blank?
 
-      result
+      model_class.find(id)
     end
   end
 end
