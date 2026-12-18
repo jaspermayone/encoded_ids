@@ -14,6 +14,8 @@ require_relative "encoded_ids/controller_helpers"
 require_relative "encoded_ids/global_id_support"
 require_relative "encoded_ids/railtie" if defined?(Rails::Railtie)
 
+EncodedIds::GlobalIdSupport.install
+
 module EncodedIds
   class Error < StandardError; end
 

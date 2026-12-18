@@ -138,6 +138,11 @@ RSpec.describe EncodedIds::HashidIdentifiable do
       expect { User.find(user.id.to_s) }.to raise_error(ActiveRecord::RecordNotFound)
     end
 
+    it "restores the raw ID setting after an error in with_raw_ids" do
+      expect { EncodedIds.with_raw_ids { raise "boom" } }.to raise_error("boom")
+      expect(EncodedIds.raw_ids_allowed_here?).to be(false)
+    end
+
     it "turns an allowed raw ID into an Integer" do
       EncodedIds.configuration.allow_raw_ids = true
       expect(User.encoded_ids_lookup_id("42")).to eq(42)
@@ -157,6 +162,12 @@ RSpec.describe EncodedIds::HashidIdentifiable do
       expect(GlobalID::Locator.locate(user.to_global_id)).to eq(user)
       expect(GlobalID::Locator.locate_many([user.to_global_id, other.to_global_id])).to eq([user, other])
       expect(GlobalID::Locator.locate_signed(user.to_signed_global_id)).to eq(user)
+    end
+
+    it "locates records through a custom block locator" do
+      GlobalID::Locator.use(:"block-app") { |gid| gid.model_class.find(gid.model_id) }
+      gid = GlobalID.create(user, app: "block-app")
+      expect(GlobalID::Locator.locate(gid)).to eq(user)
     end
   end
 

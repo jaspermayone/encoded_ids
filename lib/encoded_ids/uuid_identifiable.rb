@@ -89,7 +89,7 @@ module EncodedIds
       # Used by EncodedIds::Finder: the primary key for a string given to find.
       # A UUID is checked first, so a prefix that looks like hex cannot capture it.
       def encoded_ids_lookup_id(value)
-        return value if UUID_FORMAT.match?(value)
+        return value.downcase if UUID_FORMAT.match?(value)
 
         encoded = EncodedIds.strip_prefix(value, configured_public_id_prefix) || value
         decode_to_uuid(encoded) || EncodedIds.not_found!(self, value)

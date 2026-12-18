@@ -20,7 +20,7 @@ end
 GlobalID.app = "encoded-ids-test"
 SignedGlobalID.verifier = GlobalID::Verifier.new("test-secret")
 ActiveRecord::Base.include(GlobalID::Identification)
-EncodedIds::GlobalIdSupport.install
+EncodedIds::GlobalIdSupport.install # globalid loads after encoded_ids here, as in a plain Ruby app
 
 class Account < ActiveRecord::Base
   has_many :users, inverse_of: :account

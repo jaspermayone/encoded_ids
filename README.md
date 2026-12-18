@@ -102,7 +102,8 @@ A raw integer ID in a string (`User.find("123")`, as it comes from `params`) rai
 To accept raw IDs (for example, during a migration from plain IDs), turn it on globally or per model:
 
 GlobalID lookups (ActiveJob arguments, `deliver_later`, Turbo broadcasts) still accept raw IDs,
-so background jobs keep working. Only `find` checks raw IDs: `find_by(id: params[:id])` and
+so background jobs keep working. Outside Rails, call `EncodedIds::GlobalIdSupport.install` after
+you load `globalid`. Only `find` checks raw IDs: `find_by(id: params[:id])` and
 `where(id: params[:id])` accept them as usual.
 
 ```ruby
