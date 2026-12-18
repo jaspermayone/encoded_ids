@@ -23,100 +23,159 @@ module EncodedIds
   #
   #   phone.public_id  # => "int_tool_phn_k5qx9z"
   #
+  # The hashes are the same as those of hashid-rails 1.x with sign_hashids on
+  # (salt "<table_name><salt>", signature 42), so IDs made before 2.0 still decode.
   module HashidIdentifiable
     extend ActiveSupport::Concern
 
+    # The first number of every hash. It lets decode reject strings that are not our hashes.
+    SIGNATURE = 42
+
     included do
-      include Hashid::Rails
       class_attribute :public_id_prefix
       class_attribute :public_id_segments, default: []
-      class_attribute :hashid_min_length, default: 8
+      class_attribute :hashid_min_length, default: nil
       class_attribute :use_prefix_in_routes, default: nil
+      class_attribute :hashid_salt, default: nil, instance_accessor: false
+      class_attribute :allow_raw_ids, default: nil, instance_accessor: false
+      EncodedIds::Finder.install(self)
+    end
+
+    def hashid
+      self.class.encode_id(id)
     end
 
     def public_id
-      "#{self.class.get_public_id_prefix}#{separator}#{hashid}"
+      hash = hashid
+      hash && "#{self.class.get_public_id_prefix}#{separator}#{hash}"
     end
 
     # Override to_param for Rails URL generation
     # Respects use_prefix_in_routes configuration
     def to_param
-      use_prefix = self.class.use_prefix_in_routes.nil? ?
-        EncodedIds.configuration.use_prefix_in_routes :
-        self.class.use_prefix_in_routes
-
-      use_prefix ? public_id : hashid
+      EncodedIds.use_prefix_in_routes?(self.class) ? public_id : hashid
     end
 
     def separator
       EncodedIds.configuration.separator
     end
 
-    module ClassMethods
+    class_methods do
       # Simple approach: set the full prefix directly
       # Options:
-      #   - min_hash_length: Minimum length of the encoded hash (default: 8)
-      #   - use_prefix_in_routes: Include prefix in to_param URLs (default: nil, inherits from config)
+      #   - min_hash_length: Minimum length of the encoded hash (default: nil, uses global config)
+      #   - use_prefix_in_routes: Include prefix in to_param URLs (default: nil, uses global config)
       #   - salt: Custom salt for this model (default: nil, uses global config)
-      def set_public_id_prefix(prefix, min_hash_length: 8, use_prefix_in_routes: nil, salt: nil)
+      #   - allow_raw_ids: Accept "123" in find (default: nil, uses global config)
+      def set_public_id_prefix(prefix, min_hash_length: nil, use_prefix_in_routes: nil, salt: nil, allow_raw_ids: nil)
         self.public_id_prefix = prefix.to_s.downcase
         self.hashid_min_length = min_hash_length
         self.use_prefix_in_routes = use_prefix_in_routes
-
-        # Configure hashid-rails for this model with custom length and optional salt
-        config_options = { min_hash_length: min_hash_length }
-        config_options[:salt] = salt if salt
-        hashid_config(config_options)
+        self.hashid_salt = salt
+        self.allow_raw_ids = allow_raw_ids
       end
 
-      # Compositional approach: add segments that get joined with underscores
+      # Compositional approach: add segments that get joined with the separator
       def add_public_id_segment(segment)
         self.public_id_segments = public_id_segments + [segment.to_s.downcase]
       end
 
-      # Find by public_id, hashid, or regular id
-      def find(*args)
-        id = args.first
+      def get_public_id_prefix
+        configured_public_id_prefix ||
+          raise(MissingPrefixError, "#{name} includes EncodedIds::HashidIdentifiable, but no prefix has been set. Use set_public_id_prefix or add_public_id_segment.")
+      end
 
-        # If it's a public_id string (with prefix), find by public_id
-        if id.is_a?(String) && id.include?(EncodedIds.configuration.separator)
-          find_by_public_id!(id)
-        # If it's a string (just the hash without prefix), try finding by hashid
-        elsif id.is_a?(String)
-          record = find_by_hashid(id)
-          return record if record
-          # Fall back to regular find in case it's actually an integer ID passed as string
-          super
+      # The prefix, or nil when none is set. Segments take precedence.
+      def configured_public_id_prefix
+        return public_id_segments.join(EncodedIds.configuration.separator) if public_id_segments.present?
+
+        public_id_prefix.presence
+      end
+
+      def encode_id(ids)
+        ids.is_a?(Array) ? ids.map { |id| hashid_encode(id) } : hashid_encode(ids)
+      end
+
+      # fallback: true returns the input when it does not decode (hashid-rails compatible).
+      def decode_id(ids, fallback: false)
+        decode_one = ->(id) { hashid_decode(id) || (fallback ? id : nil) }
+        ids.is_a?(Array) ? ids.map(&decode_one) : decode_one.call(ids)
+      end
+
+      def find_by_hashid(hashid)
+        id = hashid_decode(hashid)
+        id && find_by(primary_key => id)
+      end
+
+      def find_by_hashid!(hashid)
+        find_by_hashid(hashid) || EncodedIds.not_found!(self, hashid)
+      end
+
+      def find_by_public_id(public_id)
+        return nil unless public_id.is_a?(String)
+
+        encoded = EncodedIds.strip_prefix(public_id, configured_public_id_prefix)
+        encoded && find_by_hashid(encoded)
+      end
+
+      def find_by_public_id!(public_id)
+        find_by_public_id(public_id) || EncodedIds.not_found!(self, public_id)
+      end
+
+      # True when +public_id+ has this model's prefix and a hash that decodes.
+      def valid_public_id?(public_id)
+        return false unless public_id.is_a?(String)
+
+        encoded = EncodedIds.strip_prefix(public_id, configured_public_id_prefix)
+        !encoded.nil? && !hashid_decode(encoded).nil?
+      end
+
+      def raw_ids_allowed?
+        allow_raw_ids.nil? ? EncodedIds.configuration.allow_raw_ids : allow_raw_ids
+      end
+
+      # Used by EncodedIds::Finder: the primary key for a string given to find.
+      def encoded_ids_lookup_id(value)
+        if (encoded = EncodedIds.strip_prefix(value, configured_public_id_prefix))
+          hashid_decode(encoded) || EncodedIds.not_found!(self, value)
+        elsif (id = hashid_decode(value))
+          id
+        elsif raw_ids_allowed? && value.match?(/\A\d+\z/)
+          value
         else
-          super
+          EncodedIds.not_found!(self, value)
         end
       end
 
-      def find_by_public_id(id)
-        return nil unless id.is_a?(String)
+      private
 
-        parts = id.split(EncodedIds.configuration.separator)
-        hash = parts.pop  # last part is always the hash
-        prefix = parts.join(EncodedIds.configuration.separator)
+      def hashid_encode(id)
+        return nil if id.nil?
 
-        return nil unless prefix == get_public_id_prefix
-
-        find_by_hashid(hash)
+        hashids.encode(SIGNATURE, id)
       end
 
-      def find_by_public_id!(id)
-        obj = find_by_public_id(id)
-        raise ActiveRecord::RecordNotFound.new(nil, name) if obj.nil?
+      def hashid_decode(value)
+        return nil unless value.is_a?(String) && !value.empty?
 
-        obj
+        numbers = hashids.decode(value)
+        (numbers.size == 2 && numbers.first == SIGNATURE) ? numbers.last : nil
+      rescue Hashids::InputError
+        nil
       end
 
-      def get_public_id_prefix
-        # Segments take precedence if defined
-        return public_id_segments.join(EncodedIds.configuration.separator) if public_id_segments.present?
-        return public_id_prefix.to_s.downcase if public_id_prefix.present?
+      # Hashids.new shuffles the alphabet, so build it once per class and settings.
+      def hashids
+        config = EncodedIds.configuration
+        args = [
+          "#{table_name}#{hashid_salt.nil? ? config.resolved_hashid_salt : hashid_salt}",
+          hashid_min_length || config.hashid_min_length,
+          config.hashid_alphabet
+        ]
+        cached = @encoded_ids_hashids
+        return cached.last if cached && cached.first == args
 
-        raise NotImplementedError, "The #{name} model includes #{self.class.name}, but no prefix has been set. Use set_public_id_prefix or add_public_id_segment."
+        Hashids.new(*args).tap { |instance| @encoded_ids_hashids = [args, instance].freeze }
       end
     end
   end
