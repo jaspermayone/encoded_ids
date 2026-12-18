@@ -8,13 +8,14 @@ class UsersController < ApplicationController
 
   def show
     # Method 1: Use the overridden find method
-    # Accepts both internal ID and public_id
+    # Accepts the hashid ("k5qx9z") and the public_id ("usr_k5qx9z").
+    # A raw ID string ("123") raises RecordNotFound unless allow_raw_ids is on.
     @user = User.find(params[:id])
 
     # Method 2: Explicitly use find_by_public_id
     # @user = User.find_by_public_id(params[:id])
 
-    # Method 3: Use the controller helper (accepts both formats)
+    # Method 3: Use the controller helper (same formats as find)
     # @user = find_by_any_id!(User, params[:id])
   end
 
@@ -45,7 +46,7 @@ class Api::V1::UsersController < Api::V1::BaseController
   end
 
   def lookup
-    # Can mix internal and public IDs in the same endpoint
+    # Can mix hashids and public IDs in the same endpoint
     users = params[:ids].map { |id| find_by_any_id(User, id) }.compact
     render json: users
   end
